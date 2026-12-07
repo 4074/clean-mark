@@ -8,8 +8,8 @@ const { packager } = require('@electron/packager');
 
 async function pruneStagedApp({ buildPath, platform }) {
   // lib 是 workspace 符号链接。打包后删除它自带的 node_modules 和源码，
-  // 让 @cleanmark/lib 复用 app 的 sharp（以及目标平台运行库），避免原生模块重复。
-  const libDir = path.join(buildPath, 'node_modules', '@cleanmark', 'lib');
+  // 让 @winten/watermark 复用 app 的 sharp（以及目标平台运行库），避免原生模块重复。
+  const libDir = path.join(buildPath, 'node_modules', '@winten', 'watermark');
   for (const junk of ['node_modules', 'src', 'test', 'tsconfig.json', 'package-lock.json']) {
     await fsp.rm(path.join(libDir, junk), { recursive: true, force: true });
   }

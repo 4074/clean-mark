@@ -7,7 +7,56 @@ const sharp = require('sharp');
 const { add, clean, has } = require('../dist');
 
 const fixtures = path.join(__dirname, 'fixtures', 'images');
+const artifactsRoot = path.resolve(
+  process.env.CLEANMARK_TEST_ARTIFACTS || path.join(__dirname, '..', '..', '..', 'test-artifacts')
+);
+const cleanDir = path.join(artifactsRoot, 'lib', 'clean');
+const addDir = path.join(artifactsRoot, 'lib', 'add');
 const redPixel = (r, g, b) => r > 120 && r > g * 1.55 + 12 && r > b * 1.55 + 12;
+
+async function save(directory, name, data) {
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, name), data);
+}
+
+async function measureLabelMargins(buffer) {
+  const { data, info } = await sharp(buffer).toColorspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const red = { minX: info.width, minY: info.height, maxX: -1, maxY: -1 };
+  const white = { minX: info.width, minY: info.height, maxX: -1, maxY: -1 };
+
+  for (let y = 0; y < Math.min(info.height, 220); y++) {
+    for (let x = 0; x < Math.min(info.width, 400); x++) {
+      const i = (y * info.width + x) * info.channels;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (r > 140 && r > g * 1.4 && r > b * 1.4) {
+        red.minX = Math.min(red.minX, x);
+        red.maxX = Math.max(red.maxX, x);
+        red.minY = Math.min(red.minY, y);
+        red.maxY = Math.max(red.maxY, y);
+      }
+      if (r > 210 && g > 210 && b > 210) {
+        white.minX = Math.min(white.minX, x);
+        white.maxX = Math.max(white.maxX, x);
+        white.minY = Math.min(white.minY, y);
+        white.maxY = Math.max(white.maxY, y);
+      }
+    }
+  }
+
+  assert.ok(red.maxX >= 0 && white.maxX >= 0, '应能测量到标签和文字');
+  return {
+    labelWidth: red.maxX - red.minX + 1,
+    labelHeight: red.maxY - red.minY + 1,
+    textWidth: white.maxX - white.minX + 1,
+    textHeight: white.maxY - white.minY + 1,
+    left: white.minX - red.minX,
+    right: red.maxX - white.maxX,
+    top: white.minY - red.minY,
+    bottom: red.maxY - white.maxY,
+  };
+}
 
 async function countRed(buffer, maxX = 500, maxY = 400) {
   const { data, info } = await sharp(buffer).toColorspace('srgb').raw().toBuffer({ resolveWithObject: true });
@@ -22,6 +71,11 @@ async function countRed(buffer, maxX = 500, maxY = 400) {
 }
 
 async function main() {
+  await fs.rm(cleanDir, { recursive: true, force: true });
+  await fs.rm(addDir, { recursive: true, force: true });
+  await fs.mkdir(cleanDir, { recursive: true });
+  await fs.mkdir(addDir, { recursive: true });
+
   const original = await fs.readFile(path.join(fixtures, 'ALI35A.png'));
   assert.equal(await has(original), true, '示例图应检测到水印');
 
@@ -30,6 +84,8 @@ async function main() {
   assert.equal(result.watermarks.length, 2);
   assert.equal(await countRed(result.data), 0, '清除后左上角不应残留红色');
   assert.equal(await has(result.data), false, '清除后不应再检测到水印');
+  await save(cleanDir, 'ALI35A.before.png', original);
+  await save(cleanDir, 'ALI35A.clean.png', result.data);
   console.log('✓ has / clean：示例图识别到 2 处水印，清除后无残留');
 
   const second = await fs.readFile(path.join(fixtures, 'ALI36A+B.png'));
@@ -37,6 +93,8 @@ async function main() {
   assert.equal(secondResult.detected, true);
   assert.equal(secondResult.watermarks.length, 2);
   assert.equal(await countRed(secondResult.data), 0);
+  await save(cleanDir, 'ALI36A+B.before.png', second);
+  await save(cleanDir, 'ALI36A+B.clean.png', secondResult.data);
   console.log('✓ clean：第二张示例图同样通过');
 
   const cleanCanvas = await sharp({
@@ -46,27 +104,62 @@ async function main() {
   const untouched = await clean(cleanCanvas);
   assert.equal(untouched.detected, false);
   assert.equal(Buffer.compare(untouched.data, cleanCanvas), 0, '无水印时应原样返回 Buffer');
+  await save(cleanDir, 'canvas.clean.png', untouched.data);
   console.log('✓ has / clean：无水印图片原样返回');
 
   const watermarked = await add(cleanCanvas, {
     labels: ['ALI99A', 'ALI99B'],
+    padding: 16,
     fontSize: 34,
   });
   assert.equal(await has(watermarked), true, 'add 后应检测到水印');
+  await save(addDir, 'canvas.added.png', watermarked);
+
+  const single = await add(cleanCanvas, { labels: ['ALI99A'], fontSize: 34 });
+  await save(addDir, 'canvas.single.added.png', single);
+  const margins = await measureLabelMargins(single);
+  for (const [a, b] of [
+    [margins.left, margins.right],
+    [margins.top, margins.bottom],
+    [margins.left, margins.top],
+    [margins.right, margins.bottom],
+  ]) {
+    assert.ok(Math.abs(a - b) <= 2, `文字四周留白应一致，实际 ${JSON.stringify(margins)}`);
+  }
+  console.log(`✓ add：文字四周留白一致（${margins.left}/${margins.right}/${margins.top}/${margins.bottom}px）`);
+
   const cleaned = await clean(watermarked);
   assert.equal(cleaned.detected, true);
   assert.equal(cleaned.watermarks.length, 2);
   assert.equal(await countRed(cleaned.data), 0);
   assert.equal(await has(cleaned.data), false);
+  await save(addDir, 'canvas.added.clean.png', cleaned.data);
   console.log('✓ add / has / clean：添加双标签后可再次识别并清除');
+
+  // 在真实商品图（已清除原水印）上重新添加标签，再清除，方便人工对比。
+  const addedOnPhoto = await add(result.data, {
+    labels: ['ALI35A', 'ALI35B'],
+    padding: 16,
+    gap: 8,
+    fontSize: 34,
+  });
+  assert.equal(await has(addedOnPhoto), true);
+  const cleanedPhoto = await clean(addedOnPhoto);
+  assert.equal(cleanedPhoto.detected, true);
+  assert.equal(cleanedPhoto.watermarks.length, 2);
+  assert.equal(await countRed(cleanedPhoto.data), 0);
+  await save(addDir, 'ALI35A.added.png', addedOnPhoto);
+  await save(addDir, 'ALI35A.added.clean.png', cleanedPhoto.data);
+  console.log('✓ add / clean：真实商品图重新添加并再次清除');
 
   const jpeg = await sharp(cleanCanvas).jpeg().toBuffer();
   const jpegWatermarked = await add(jpeg, { labels: ['JPEG'], fontSize: 30 });
   assert.equal((await sharp(jpegWatermarked).metadata()).format, 'jpeg');
   assert.equal(await has(jpegWatermarked), true);
+  await save(addDir, 'canvas.added.jpg', jpegWatermarked);
   console.log('✓ add：JPEG 输入保持 JPEG 输出');
 
-  console.log('\n全部 lib 测试通过。');
+  console.log(`\n全部 lib 测试通过。测试产物：${artifactsRoot}`);
 }
 
 main().catch((error) => {

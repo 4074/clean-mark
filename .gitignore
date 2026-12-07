@@ -8,3 +8,7 @@ dist/
 .tmp-*/
 test/images-transformed/
 .DS_Store
+test-artifacts/lib/
+test-artifacts/app/
+
+.npmrc-auth

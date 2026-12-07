@@ -1,5 +1,5 @@
 {
-  "name": "@cleanmark/lib",
+  "name": "@winten/watermark",
   "version": "1.0.0",
   "description": "检测、添加和清除左上角红底白字水印的 TypeScript 图像库",
   "license": "MIT",

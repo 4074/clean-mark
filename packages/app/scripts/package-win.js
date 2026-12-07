@@ -90,7 +90,7 @@ function createZip(folderName, zipPath) {
 
 
 async function pruneStagedApp({ buildPath, platform }) {
-  const libDir = path.join(buildPath, 'node_modules', '@cleanmark', 'lib');
+  const libDir = path.join(buildPath, 'node_modules', '@winten', 'watermark');
   for (const junk of ['node_modules', 'src', 'test', 'tsconfig.json', 'package-lock.json']) {
     await fsp.rm(path.join(libDir, junk), { recursive: true, force: true });
   }

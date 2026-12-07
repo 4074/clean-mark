@@ -2,6 +2,15 @@ import sharp from 'sharp';
 import { decodeImage, encodePipeline, outputFormatFor } from './image';
 import type { AddWatermarkOptions, ImageInput } from './types';
 
+const FONT_FAMILY = 'Helvetica Neue, Arial, sans-serif';
+
+interface TextMetrics {
+  width: number;
+  height: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 function escapeXml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -19,12 +28,57 @@ function normalizeLabels(labels: string[] | undefined): string[] {
   return result;
 }
 
-function buildOverlay(
+async function measureText(
+  label: string,
+  fontSize: number,
+  fontWeight: number | string
+): Promise<TextMetrics | null> {
+  const padX = Math.ceil(fontSize * 2);
+  const baseline = Math.ceil(fontSize * 2);
+  const canvasWidth = Math.max(64, Math.ceil(label.length * fontSize * 1.6 + fontSize * 4));
+  const canvasHeight = Math.ceil(fontSize * 4);
+  const svg = Buffer.from(
+    `<svg width="${canvasWidth}" height="${canvasHeight}" xmlns="http://www.w3.org/2000/svg">` +
+      `<text x="${padX}" y="${baseline}" text-anchor="start" ` +
+      `font-family="${FONT_FAMILY}" font-size="${fontSize}" font-weight="${fontWeight}" ` +
+      `fill="#ffffff">${escapeXml(label)}</text></svg>`
+  );
+
+  const { data, info } = await sharp(svg)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  let minX = info.width;
+  let minY = info.height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      const alpha = data[(y * info.width + x) * info.channels + info.channels - 1];
+      if (alpha <= 8) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  if (maxX < 0 || maxY < 0) return null;
+  return {
+    width: maxX - minX + 1,
+    height: maxY - minY + 1,
+    offsetX: minX - padX,
+    offsetY: minY - baseline,
+  };
+}
+
+async function buildOverlay(
   imageWidth: number,
   imageHeight: number,
   labels: string[],
   options: AddWatermarkOptions
-): Buffer {
+): Promise<Buffer> {
   const base = Math.min(imageWidth, imageHeight);
   const fontSize = Math.max(11, Math.round(options.fontSize ?? base * 0.03));
   const fontWeight = options.fontWeight ?? 700;
@@ -33,21 +87,34 @@ function buildOverlay(
     Math.round(options.padding ?? Math.min(imageWidth, imageHeight) * 0.025)
   );
   const gap = Math.max(3, Math.round(options.gap ?? fontSize * 0.38));
-  const hPadding = Math.max(8, Math.round(fontSize * 0.6));
-  const height = Math.max(fontSize + 14, Math.round(fontSize * 1.88));
-  const radius = Math.max(3, Math.round(options.borderRadius ?? height * 0.22));
+  const textPadding = Math.max(8, Math.round(fontSize * 0.4));
+  const radius = Math.max(3, Math.round((fontSize * 1.88) * 0.22));
   const backgroundColor = options.backgroundColor || '#e23e3e';
   const textColor = options.textColor || '#ffffff';
   const maxWidth = Math.max(40, imageWidth - padding * 2);
 
+  const metrics = await Promise.all(labels.map((label) => measureText(label, fontSize, fontWeight)));
+  const measured = metrics.filter((metric): metric is TextMetrics => Boolean(metric));
+  if (measured.length !== labels.length) {
+    throw new Error('无法测量水印标签文字尺寸。');
+  }
+
+  const inkHeight = Math.max(...measured.map((metric) => metric.height));
+  const height = inkHeight + textPadding * 2;
+
   let top = padding;
   const pieces: string[] = [];
-  for (const label of labels) {
-    const estimated = Math.round(label.length * fontSize * 0.7 + hPadding * 2);
-    const width = Math.min(maxWidth, Math.max(height, estimated));
+  for (let i = 0; i < labels.length; i++) {
+    const metric = measured[i];
+    const width = Math.min(maxWidth, Math.max(height, metric.width + textPadding * 2));
+    const boxLeft = padding;
+    const boxTop = top;
+    // 把测量到的文字墨迹包围盒放到标签中心，确保上下左右留白一致。
+    const textX = boxLeft + (width - metric.width) / 2 - metric.offsetX;
+    const textY = boxTop + (height - metric.height) / 2 - metric.offsetY;
     pieces.push(
-      `<rect x="${padding}" y="${top}" width="${width}" height="${height}" rx="${radius}" fill="${backgroundColor}"/>`,
-      `<text x="${padding + width / 2}" y="${top + height * 0.68}" text-anchor="middle" font-family="Helvetica Neue, Arial, sans-serif" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textColor}">${escapeXml(label)}</text>`
+      `<rect x="${boxLeft}" y="${boxTop}" width="${width}" height="${height}" rx="${radius}" fill="${backgroundColor}"/>`,
+      `<text x="${textX}" y="${textY}" text-anchor="start" font-family="${FONT_FAMILY}" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textColor}">${escapeXml(labels[i])}</text>`
     );
     top += height + gap;
   }
@@ -66,7 +133,7 @@ export async function add(
 ): Promise<Buffer> {
   const decoded = await decodeImage(input);
   const labels = normalizeLabels(options.labels);
-  const overlay = buildOverlay(decoded.width, decoded.height, labels, options);
+  const overlay = await buildOverlay(decoded.width, decoded.height, labels, options);
   const pipeline = sharp(decoded.data, {
     raw: {
       width: decoded.width,

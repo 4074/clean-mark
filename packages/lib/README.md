@@ -1,15 +1,15 @@
-# @cleanmark/lib
+# @winten/watermark
 
 TypeScript 图片水印库，针对图片左上角的「红底白字」标签。
 
 ```bash
-npm install @cleanmark/lib
+npm install @winten/watermark
 ```
 
 ## API
 
 ```ts
-import { has, add, clean } from '@cleanmark/lib';
+import { has, add, clean } from '@winten/watermark';
 import { readFile, writeFile } from 'node:fs/promises';
 
 const input = await readFile('input.png');
@@ -37,7 +37,7 @@ await writeFile('cleaned.png', result.data);
 
 ### `add(input, options?)`
 
-返回 `Promise<Buffer>`。在左上角绘制一个或多个红色圆角标签，并输出与原图相同格式的图片。
+返回 `Promise<Buffer>`。在左上角绘制一个或多个红色圆角标签，并输出与原图相同格式的图片。标签尺寸按文字真实墨迹包围盒计算，文字四周留白一致。
 
 主要选项：
 
@@ -80,3 +80,5 @@ interface CleanResult {
 npm run build
 npm test
 ```
+
+测试会同时把 add / clean 的产物写到仓库根目录的 `test-artifacts/`，方便人工检查。

@@ -7,9 +7,9 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @cleanmark/lib",
+    "build": "npm run build -w @winten/watermark",
     "postinstall": "node scripts/link-workspace.js",
-    "test": "npm run test -w @cleanmark/lib && npm run test -w @cleanmark/app",
+    "test": "npm run test -w @winten/watermark && npm run test -w @cleanmark/app",
     "start": "npm run build && npm run start -w @cleanmark/app",
     "start:dev": "npm run build && npm run start:dev -w @cleanmark/app",
     "package": "npm run build && npm run package -w @cleanmark/app",

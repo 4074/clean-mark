@@ -14,7 +14,7 @@
 ```text
 .
 ├── packages/
-│   ├── lib/                 @cleanmark/lib
+│   ├── lib/                 @winten/watermark
 │   │   ├── src/
 │   │   │   ├── index.ts     has / add / clean
 │   │   │   ├── image.ts     sharp 编解码
@@ -65,7 +65,7 @@ npm run start:dev
 ## lib API
 
 ```ts
-import { has, add, clean } from '@cleanmark/lib';
+import { has, add, clean } from '@winten/watermark';
 import { readFile, writeFile } from 'node:fs/promises';
 
 const input = await readFile('input.png');
@@ -88,7 +88,7 @@ await writeFile('output.png', result.data);
 
 - 选择或拖入文件夹，批量处理图片
 - 输出到同级的 `<文件夹名>-transformed`，保留子目录结构
-- 调用 `@cleanmark/lib` 的 `clean`，检测红底、白字、黑色背景后做背景修补
+- 调用 `@winten/watermark` 的 `clean`，检测红底、白字、黑色背景后做背景修补
 - 深色 / 浅色主题切换，记忆上次选择，支持 `⌘/Ctrl + Shift + L`
 - 处理前后对比滑块
 - 没有检测到水印的图片原样复制
@@ -125,7 +125,7 @@ dist/CleanMark-win32-x64/CleanMark.exe
 dist/CleanMark-1.0.0-win-x64.zip
 ```
 
-lib 的 npm 包可以通过 `npm pack -w @cleanmark/lib` 生成；当前工作区里也保留了一份 `dist/cleanmark-lib-1.0.0.tgz`。
+lib 的 npm 包可以通过 `npm pack -w @winten/watermark` 生成；当前工作区里也保留了一份 `dist/winten-watermark-1.0.0.tgz`。
 
 - macOS 包未做 Apple Developer 签名/公证；如被 Gatekeeper 拦截，右键选择「打开」
 - Windows 包为便携版，未做代码签名；SmartScreen 提示时选择「更多信息 → 仍要运行」
@@ -155,10 +155,24 @@ npm test
 - 两张真实示例图，每张识别 2 处水印，清除后无红色残留
 - 无水印图片原样返回
 - `add` 添加单/双标签后，`has` 能识别、`clean` 能清除
+- `add` 按文字真实包围盒计算标签尺寸，验证文字四周留白一致
 - JPEG 输入保持 JPEG 输出
 - 负样本：超长红色横幅、压在非黑底商品上的标签不会被误判
 - lib 构建与类型声明
-- app integration：processor 通过 `@cleanmark/lib` 实际处理两张测试图
+- app integration：processor 通过 `@winten/watermark` 实际处理两张测试图
+
+## 测试产物
+
+`npm test` 会把 add / clean 的测试结果保存到 [`test-artifacts/`](test-artifacts/README.md)，方便人工检查：
+
+```text
+test-artifacts/
+├── lib/
+│   ├── clean/   原始图、清除结果
+│   └── add/     添加标签、再次清除、JPEG 输出
+└── app/
+    └── clean/   app processor 经 @winten/watermark 处理后的结果
+```
 
 ## 已知边界
 

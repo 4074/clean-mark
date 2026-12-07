@@ -3,7 +3,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const { clean } = require('@cleanmark/lib');
+const { clean } = require('@winten/watermark');
 
 const SUPPORTED_EXTENSIONS = new Set([
   '.jpg',

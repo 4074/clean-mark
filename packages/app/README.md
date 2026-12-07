@@ -1,6 +1,6 @@
 # @cleanmark/app
 
-净印 Electron 客户端。应用内的水印清除逻辑来自 workspace 包 [`@cleanmark/lib`](../lib)。
+净印 Electron 客户端。应用内的水印清除逻辑来自 workspace 包 [`@winten/watermark`](../lib)。
 
 ## 运行
 
