@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { decodeImage, encodePipeline, outputFormatFor } from './image';
 import type { AddWatermarkOptions, ImageInput } from './types';
 
-const FONT_FAMILY = 'Helvetica Neue, Arial, sans-serif';
+const DEFAULT_FONT_FAMILY = 'Helvetica Neue, Arial, sans-serif';
 
 interface TextMetrics {
   width: number;
@@ -31,7 +31,8 @@ function normalizeLabels(labels: string[] | undefined): string[] {
 async function measureText(
   label: string,
   fontSize: number,
-  fontWeight: number | string
+  fontWeight: number | string,
+  fontFamily: string
 ): Promise<TextMetrics | null> {
   const padX = Math.ceil(fontSize * 2);
   const baseline = Math.ceil(fontSize * 2);
@@ -40,7 +41,7 @@ async function measureText(
   const svg = Buffer.from(
     `<svg width="${canvasWidth}" height="${canvasHeight}" xmlns="http://www.w3.org/2000/svg">` +
       `<text x="${padX}" y="${baseline}" text-anchor="start" ` +
-      `font-family="${FONT_FAMILY}" font-size="${fontSize}" font-weight="${fontWeight}" ` +
+      `font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" ` +
       `fill="#ffffff">${escapeXml(label)}</text></svg>`
   );
 
@@ -82,6 +83,7 @@ async function buildOverlay(
   const base = Math.min(imageWidth, imageHeight);
   const fontSize = Math.max(11, Math.round(options.fontSize ?? base * 0.03));
   const fontWeight = options.fontWeight ?? 700;
+  const fontFamily = options.fontFamily || DEFAULT_FONT_FAMILY;
   const padding = Math.max(
     6,
     Math.round(options.padding ?? Math.min(imageWidth, imageHeight) * 0.025)
@@ -93,7 +95,9 @@ async function buildOverlay(
   const textColor = options.textColor || '#ffffff';
   const maxWidth = Math.max(40, imageWidth - padding * 2);
 
-  const metrics = await Promise.all(labels.map((label) => measureText(label, fontSize, fontWeight)));
+  const metrics = await Promise.all(
+    labels.map((label) => measureText(label, fontSize, fontWeight, fontFamily))
+  );
   const measured = metrics.filter((metric): metric is TextMetrics => Boolean(metric));
   if (measured.length !== labels.length) {
     throw new Error('无法测量水印标签文字尺寸。');
@@ -114,7 +118,7 @@ async function buildOverlay(
     const textY = boxTop + (height - metric.height) / 2 - metric.offsetY;
     pieces.push(
       `<rect x="${boxLeft}" y="${boxTop}" width="${width}" height="${height}" rx="${radius}" fill="${backgroundColor}"/>`,
-      `<text x="${textX}" y="${textY}" text-anchor="start" font-family="${FONT_FAMILY}" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textColor}">${escapeXml(labels[i])}</text>`
+      `<text x="${textX}" y="${textY}" text-anchor="start" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textColor}">${escapeXml(labels[i])}</text>`
     );
     top += height + gap;
   }

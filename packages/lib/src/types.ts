@@ -69,6 +69,8 @@ export interface AddWatermarkOptions {
   textColor?: string;
   fontSize?: number;
   fontWeight?: number | string;
+  /** SVG/CSS font-family，默认 Helvetica Neue / Arial。 */
+  fontFamily?: string;
   borderRadius?: number;
   format?: ImageFormat;
   quality?: number;

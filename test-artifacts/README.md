@@ -33,6 +33,7 @@ CLEANMARK_TEST_ARTIFACTS=/tmp/cleanmark-artifacts npm test
 | `canvas.added.png` | 在黑色画布上添加双标签 |
 | `canvas.added.clean.png` | 清除双标签后的黑色画布 |
 | `canvas.single.added.png` | 单标签画布，用于检查文字四周留白 |
+| `canvas.single.georgia.png` | 使用 `fontFamily: 'Georgia, serif'` 的留白检查图 |
 | `canvas.added.jpg` | JPEG 格式的添加结果 |
 
 ## app/clean

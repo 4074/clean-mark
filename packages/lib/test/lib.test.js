@@ -128,6 +128,24 @@ async function main() {
   }
   console.log(`✓ add：文字四周留白一致（${margins.left}/${margins.right}/${margins.top}/${margins.bottom}px）`);
 
+  const customFont = await add(cleanCanvas, {
+    labels: ['ALI99A'],
+    fontSize: 34,
+    fontFamily: 'Georgia, serif',
+  });
+  await save(addDir, 'canvas.single.georgia.png', customFont);
+  const customMargins = await measureLabelMargins(customFont);
+  for (const [a, b] of [
+    [customMargins.left, customMargins.right],
+    [customMargins.top, customMargins.bottom],
+    [customMargins.left, customMargins.top],
+    [customMargins.right, customMargins.bottom],
+  ]) {
+    assert.ok(Math.abs(a - b) <= 2, `自定义字体留白应一致，实际 ${JSON.stringify(customMargins)}`);
+  }
+  assert.equal(await has(customFont), true);
+  console.log(`✓ add：fontFamily 生效且四周留白一致（${customMargins.left}/${customMargins.right}/${customMargins.top}/${customMargins.bottom}px）`);
+
   const cleaned = await clean(watermarked);
   assert.equal(cleaned.detected, true);
   assert.equal(cleaned.watermarks.length, 2);

@@ -49,6 +49,7 @@ await writeFile('cleaned.png', result.data);
 | `backgroundColor` | `#e23e3e` | 标签背景色 |
 | `textColor` | `#ffffff` | 文字颜色 |
 | `fontSize` | 自适应 | 字号 |
+| `fontFamily` | `Helvetica Neue, Arial, sans-serif` | SVG / CSS 字体族 |
 | `padding` | 自适应 | 距左上角边距 |
 | `gap` | 自适应 | 多标签间距 |
 | `borderRadius` | 自适应 | 圆角半径 |
