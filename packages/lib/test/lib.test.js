@@ -55,7 +55,51 @@ async function measureLabelMargins(buffer) {
     right: red.maxX - white.maxX,
     top: white.minY - red.minY,
     bottom: red.maxY - white.maxY,
+    imageLeft: red.minX,
+    imageTop: red.minY,
+    imageRight: info.width - 1 - red.maxX,
+    imageBottom: info.height - 1 - red.maxY,
   };
+}
+
+async function measureLabelWidths(buffer) {
+  const { data, info } = await sharp(buffer).toColorspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const groups = [];
+  let current = null;
+
+  for (let y = 0; y < Math.min(info.height, 500); y++) {
+    let minX = info.width;
+    let maxX = -1;
+    for (let x = 0; x < Math.min(info.width, 600); x++) {
+      const i = (y * info.width + x) * info.channels;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (r > 140 && r > g * 1.4 && r > b * 1.4) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+      }
+    }
+    if (maxX < 0) {
+      current = null;
+      continue;
+    }
+    if (!current) {
+      current = { minX, maxX };
+      groups.push(current);
+    } else {
+      current.minX = Math.min(current.minX, minX);
+      current.maxX = Math.max(current.maxX, maxX);
+    }
+  }
+
+  return groups.map((group) => group.maxX - group.minX + 1);
+}
+
+async function pixelAt(buffer, x, y) {
+  const { data, info } = await sharp(buffer).toColorspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const i = (y * info.width + x) * info.channels;
+  return [data[i], data[i + 1], data[i + 2]];
 }
 
 async function countRed(buffer, maxX = 500, maxY = 400) {
@@ -109,7 +153,7 @@ async function main() {
 
   const watermarked = await add(cleanCanvas, {
     labels: ['ALI99A', 'ALI99B'],
-    padding: 16,
+    margin: 16,
     fontSize: 34,
   });
   assert.equal(await has(watermarked), true, 'add 后应检测到水印');
@@ -146,6 +190,79 @@ async function main() {
   assert.equal(await has(customFont), true);
   console.log(`✓ add：fontFamily 生效且四周留白一致（${customMargins.left}/${customMargins.right}/${customMargins.top}/${customMargins.bottom}px）`);
 
+  const sized = await add(cleanCanvas, {
+    labels: ['ALI99A'],
+    fontSize: 34,
+    margin: 60,
+    padding: 40,
+  });
+  await save(addDir, 'canvas.single.margin-padding.png', sized);
+  const sizedMargins = await measureLabelMargins(sized);
+  for (const key of ['left', 'right', 'top', 'bottom']) {
+    assert.ok(Math.abs(sizedMargins[key] - 40) <= 2, `padding 应为 40px，实际 ${JSON.stringify(sizedMargins)}`);
+  }
+  for (const key of ['imageLeft', 'imageTop']) {
+    assert.ok(Math.abs(sizedMargins[key] - 60) <= 1, `margin 应为 60px，实际 ${JSON.stringify(sizedMargins)}`);
+  }
+  console.log(`✓ add：margin=60px，padding=40px 生效`);
+
+  const square = await add(cleanCanvas, {
+    labels: ['RADIUS'],
+    fontSize: 34,
+    margin: 40,
+    padding: 20,
+    radius: 0,
+  });
+  await save(addDir, 'canvas.radius-0.png', square);
+  const squareMargins = await measureLabelMargins(square);
+  const squareCorner = await pixelAt(square, squareMargins.imageLeft, squareMargins.imageTop);
+  assert.ok(redPixel(...squareCorner), `radius=0 时左上角应为直角，实际 ${squareCorner}`);
+
+  const rounded = await add(cleanCanvas, {
+    labels: ['RADIUS'],
+    fontSize: 34,
+    margin: 40,
+    padding: 20,
+    radius: 30,
+  });
+  await save(addDir, 'canvas.radius-30.png', rounded);
+  const roundedMargins = await measureLabelMargins(rounded);
+  const roundedCorner = await pixelAt(rounded, roundedMargins.imageLeft, roundedMargins.imageTop);
+  assert.ok(!redPixel(...roundedCorner), `radius=30 时左上角应为圆角，实际 ${roundedCorner}`);
+  const roundedEdge = await pixelAt(
+    rounded,
+    roundedMargins.imageLeft,
+    roundedMargins.imageTop + Math.floor(roundedMargins.labelHeight / 2)
+  );
+  assert.ok(redPixel(...roundedEdge), `圆角标签左边缘应为红色，实际 ${roundedEdge}`);
+  console.log('✓ add：radius=0 直角、radius=30 圆角均生效');
+
+  const uneven = await add(cleanCanvas, {
+    labels: ['A', 'LONGER'],
+    fontSize: 34,
+    margin: 40,
+    padding: 20,
+    radius: 0,
+  });
+  await save(addDir, 'canvas.width-default.png', uneven);
+  const unevenWidths = await measureLabelWidths(uneven);
+  assert.equal(unevenWidths.length, 2);
+  assert.notEqual(unevenWidths[0], unevenWidths[1], '默认标签宽度应按文字变化');
+
+  const even = await add(cleanCanvas, {
+    labels: ['A', 'LONGER'],
+    fontSize: 34,
+    margin: 40,
+    padding: 20,
+    radius: 0,
+    sameWidth: true,
+  });
+  await save(addDir, 'canvas.same-width.png', even);
+  const evenWidths = await measureLabelWidths(even);
+  assert.equal(evenWidths.length, 2);
+  assert.equal(evenWidths[0], evenWidths[1], 'sameWidth 应统一标签宽度');
+  console.log(`✓ add：sameWidth 统一标签宽度（${evenWidths.join('/')}px）`);
+
   const cleaned = await clean(watermarked);
   assert.equal(cleaned.detected, true);
   assert.equal(cleaned.watermarks.length, 2);
@@ -157,7 +274,7 @@ async function main() {
   // 在真实商品图（已清除原水印）上重新添加标签，再清除，方便人工对比。
   const addedOnPhoto = await add(result.data, {
     labels: ['ALI35A', 'ALI35B'],
-    padding: 16,
+    margin: 16,
     gap: 8,
     fontSize: 34,
   });

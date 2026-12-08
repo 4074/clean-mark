@@ -20,6 +20,11 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
+function pixelValue(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : fallback;
+}
+
 function normalizeLabels(labels: string[] | undefined): string[] {
   const result = (labels && labels.length ? labels : ['WATERMARK'])
     .map((label) => String(label).trim())
@@ -84,16 +89,14 @@ async function buildOverlay(
   const fontSize = Math.max(11, Math.round(options.fontSize ?? base * 0.03));
   const fontWeight = options.fontWeight ?? 700;
   const fontFamily = options.fontFamily || DEFAULT_FONT_FAMILY;
-  const padding = Math.max(
-    6,
-    Math.round(options.padding ?? Math.min(imageWidth, imageHeight) * 0.025)
-  );
+  const margin = pixelValue(options.margin, Math.max(6, Math.round(base * 0.025)));
+  const padding = pixelValue(options.padding, Math.max(8, Math.round(fontSize * 0.4)));
   const gap = Math.max(3, Math.round(options.gap ?? fontSize * 0.38));
-  const textPadding = Math.max(8, Math.round(fontSize * 0.4));
-  const radius = Math.max(3, Math.round((fontSize * 1.88) * 0.22));
+  const radius = pixelValue(options.radius, Math.max(3, Math.round((fontSize * 1.88) * 0.22)));
   const backgroundColor = options.backgroundColor || '#e23e3e';
   const textColor = options.textColor || '#ffffff';
-  const maxWidth = Math.max(40, imageWidth - padding * 2);
+  const maxWidth = Math.max(1, imageWidth - margin * 2);
+  const sameWidth = options.sameWidth === true;
 
   const metrics = await Promise.all(
     labels.map((label) => measureText(label, fontSize, fontWeight, fontFamily))
@@ -104,20 +107,23 @@ async function buildOverlay(
   }
 
   const inkHeight = Math.max(...measured.map((metric) => metric.height));
-  const height = inkHeight + textPadding * 2;
+  const height = inkHeight + padding * 2;
+  const maxContentWidth = Math.max(...measured.map((metric) => metric.width + padding * 2));
 
-  let top = padding;
+  let top = margin;
   const pieces: string[] = [];
   for (let i = 0; i < labels.length; i++) {
     const metric = measured[i];
-    const width = Math.min(maxWidth, Math.max(height, metric.width + textPadding * 2));
-    const boxLeft = padding;
+    const contentWidth = sameWidth ? maxContentWidth : metric.width + padding * 2;
+    const width = Math.min(maxWidth, Math.max(height, contentWidth));
+    const boxRadius = Math.min(radius, width / 2, height / 2);
+    const boxLeft = margin;
     const boxTop = top;
     // 把测量到的文字墨迹包围盒放到标签中心，确保上下左右留白一致。
     const textX = boxLeft + (width - metric.width) / 2 - metric.offsetX;
     const textY = boxTop + (height - metric.height) / 2 - metric.offsetY;
     pieces.push(
-      `<rect x="${boxLeft}" y="${boxTop}" width="${width}" height="${height}" rx="${radius}" fill="${backgroundColor}"/>`,
+      `<rect x="${boxLeft}" y="${boxTop}" width="${width}" height="${height}" rx="${boxRadius}" fill="${backgroundColor}"/>`,
       `<text x="${textX}" y="${textY}" text-anchor="start" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textColor}">${escapeXml(labels[i])}</text>`
     );
     top += height + gap;

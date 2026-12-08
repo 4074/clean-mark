@@ -61,7 +61,9 @@ export interface CleanResult {
 export interface AddWatermarkOptions {
   /** 标签文字，按顺序从上到下排列，默认 ['WATERMARK']。 */
   labels?: string[];
-  /** 标签距离图片左上角的像素，默认按图片尺寸缩放。 */
+  /** 水印框距离图片左上角的像素，默认按图片尺寸缩放。 */
+  margin?: number;
+  /** 水印框与文字之间的留白像素，默认按字号缩放。 */
   padding?: number;
   /** 多个标签之间的间距，默认按字号缩放。 */
   gap?: number;
@@ -71,7 +73,10 @@ export interface AddWatermarkOptions {
   fontWeight?: number | string;
   /** SVG/CSS font-family，默认 Helvetica Neue / Arial。 */
   fontFamily?: string;
-  borderRadius?: number;
+  /** 水印框圆角半径，默认按字号缩放。 */
+  radius?: number;
+  /** 是否让所有标签使用相同宽度，默认 false。 */
+  sameWidth?: boolean;
   format?: ImageFormat;
   quality?: number;
 }

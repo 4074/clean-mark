@@ -125,7 +125,7 @@ dist/CleanMark-win32-x64/CleanMark.exe
 dist/CleanMark-1.0.0-win-x64.zip
 ```
 
-lib 的 npm 包可以通过 `npm pack -w @winten/watermark` 生成；当前工作区里也保留了一份 `dist/winten-watermark-1.1.0.tgz`。`sharp` 作为 peer dependency 由宿主项目提供，避免重复安装。
+lib 的 npm 包可以通过 `npm pack -w @winten/watermark` 生成；当前工作区里也保留了一份 `dist/winten-watermark-1.1.3.tgz`。`sharp` 作为 peer dependency 由宿主项目提供，避免重复安装。
 
 - macOS 包未做 Apple Developer 签名/公证；如被 Gatekeeper 拦截，右键选择「打开」
 - Windows 包为便携版，未做代码签名；SmartScreen 提示时选择「更多信息 → 仍要运行」
@@ -157,6 +157,9 @@ npm test
 - `add` 添加单/双标签后，`has` 能识别、`clean` 能清除
 - `add` 按文字真实包围盒计算标签尺寸，验证文字四周留白一致
 - `add` 支持 `fontFamily` 自定义字体
+- `add` 支持 `margin`（图片边距）和 `padding`（文字留白）
+- `add` 支持 `radius` 控制水印框圆角
+- `add` 支持 `sameWidth` 统一多标签宽度
 - JPEG 输入保持 JPEG 输出
 - 负样本：超长红色横幅、压在非黑底商品上的标签不会被误判
 - lib 构建与类型声明

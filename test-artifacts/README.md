@@ -34,6 +34,11 @@ CLEANMARK_TEST_ARTIFACTS=/tmp/cleanmark-artifacts npm test
 | `canvas.added.clean.png` | 清除双标签后的黑色画布 |
 | `canvas.single.added.png` | 单标签画布，用于检查文字四周留白 |
 | `canvas.single.georgia.png` | 使用 `fontFamily: 'Georgia, serif'` 的留白检查图 |
+| `canvas.single.margin-padding.png` | `margin: 60`、`padding: 40` 的边距检查图 |
+| `canvas.radius-0.png` | `radius: 0` 的直角标签 |
+| `canvas.radius-30.png` | `radius: 30` 的圆角标签 |
+| `canvas.width-default.png` | 默认按文字宽度变化的两个标签 |
+| `canvas.same-width.png` | `sameWidth: true` 的统一宽度标签 |
 | `canvas.added.jpg` | JPEG 格式的添加结果 |
 
 ## app/clean
