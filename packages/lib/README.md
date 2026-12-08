@@ -3,8 +3,10 @@
 TypeScript 图片水印库，针对图片左上角的「红底白字」标签。
 
 ```bash
-npm install @winten/watermark
+npm install @winten/watermark sharp
 ```
+
+`sharp` 是 peer dependency，由宿主项目提供，避免与项目已有的 sharp 产生重复版本。
 
 ## API
 

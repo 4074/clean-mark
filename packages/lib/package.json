@@ -1,6 +1,6 @@
 {
   "name": "@winten/watermark",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "检测、添加和清除左上角红底白字水印的 TypeScript 图像库",
   "license": "MIT",
   "main": "dist/index.js",
@@ -21,14 +21,15 @@
     "test": "npm run build && node test/lib.test.js",
     "prepublishOnly": "npm run build"
   },
-  "dependencies": {
-    "sharp": "^0.35.5"
-  },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "sharp": "^0.35.5"
   },
   "engines": {
     "node": ">=20"
+  },
+  "peerDependencies": {
+    "sharp": "^0.35.0"
   }
 }

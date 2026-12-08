@@ -125,7 +125,7 @@ dist/CleanMark-win32-x64/CleanMark.exe
 dist/CleanMark-1.0.0-win-x64.zip
 ```
 
-lib 的 npm 包可以通过 `npm pack -w @winten/watermark` 生成；当前工作区里也保留了一份 `dist/winten-watermark-1.0.0.tgz`。
+lib 的 npm 包可以通过 `npm pack -w @winten/watermark` 生成；当前工作区里也保留了一份 `dist/winten-watermark-1.0.1.tgz`。`sharp` 作为 peer dependency 由宿主项目提供，避免重复安装。
 
 - macOS 包未做 Apple Developer 签名/公证；如被 Gatekeeper 拦截，右键选择「打开」
 - Windows 包为便携版，未做代码签名；SmartScreen 提示时选择「更多信息 → 仍要运行」
