@@ -53,12 +53,25 @@ async function main() {
     extendInfo: {
       CFBundleDisplayName: '净印',
       CFBundleName: '净印',
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'Image',
+          CFBundleTypeRole: 'Viewer',
+          LSItemContentTypes: [
+            'public.jpeg',
+            'public.png',
+            'org.webmproject.webp',
+            'public.tiff',
+            'public.avif',
+          ],
+        },
+      ],
       NSDocumentsFolderUsageDescription:
-        '净印需要读取你选择的图片文件夹，并在旁边创建 transformed 文件夹。',
+        '净印需要读取你选择的图片或文件夹，并在同目录保存去水印后的结果。',
       NSDesktopFolderUsageDescription:
-        '净印需要读取你选择的图片文件夹，并在旁边创建 transformed 文件夹。',
+        '净印需要读取你选择的图片或文件夹，并在同目录保存去水印后的结果。',
       NSDownloadsFolderUsageDescription:
-        '净印需要读取你选择的图片文件夹，并在旁边创建 transformed 文件夹。',
+        '净印需要读取你选择的图片或文件夹，并在同目录保存去水印后的结果。',
     },
     asar: {
       unpackDir: '**/@img/**',

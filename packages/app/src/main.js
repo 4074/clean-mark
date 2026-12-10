@@ -6,8 +6,11 @@ const fsp = fs.promises;
 const {
   app,
   BrowserWindow,
+  clipboard,
+  ClipboardItem,
   dialog,
   ipcMain,
+  nativeImage,
   protocol,
   shell,
   nativeTheme,
@@ -15,18 +18,26 @@ const {
 } = require('electron');
 const sharp = require('sharp');
 const {
+  SUPPORTED_EXTENSIONS,
   isImageFile,
   scanFolder,
+  scanInputs,
   processFolder,
+  processFiles,
   getOutputDirectory,
 } = require('./processor');
 
 const APP_NAME = '净印';
+const IMAGE_FILTER_EXTENSIONS = Array.from(SUPPORTED_EXTENSIONS).map((ext) => ext.replace(/^\./, ''));
 const allowedImages = new Set();
+const allowedOutputDirs = new Set();
 let mainWindow = null;
+let mainWindowReady = false;
 let activeJob = null;
 let storedTheme = 'dark';
 let themeFilePath = null;
+let pendingOpenPaths = [];
+let openFileTimer = null;
 
 function windowBackground(theme) {
   return theme === 'light' ? '#f3f5ef' : '#07080a';
@@ -68,6 +79,31 @@ function allowImage(filePath) {
   if (!filePath) return;
   const resolved = path.resolve(filePath);
   if (isImageFile(resolved)) allowedImages.add(resolved);
+}
+
+function allowOutputDir(dirPath) {
+  if (!dirPath) return;
+  allowedOutputDirs.add(path.resolve(dirPath));
+}
+
+function flushPendingOpenPaths() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindowReady) return;
+  if (pendingOpenPaths.length === 0) return;
+  const paths = pendingOpenPaths.splice(0, pendingOpenPaths.length);
+  mainWindow.webContents.send('inputs:open', paths);
+}
+
+function queueOpenPath(filePath) {
+  if (typeof filePath !== 'string' || !filePath.trim()) return;
+  const resolved = path.resolve(filePath);
+  if (!pendingOpenPaths.includes(resolved)) {
+    pendingOpenPaths.push(resolved);
+  }
+  if (openFileTimer) clearTimeout(openFileTimer);
+  openFileTimer = setTimeout(() => {
+    openFileTimer = null;
+    flushPendingOpenPaths();
+  }, 120);
 }
 
 function clamp(value, min, max) {
@@ -135,10 +171,16 @@ function createWindow() {
     },
   });
 
+  mainWindowReady = false;
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.once('ready-to-show', () => {
     win.show();
+  });
+
+  win.webContents.on('did-finish-load', () => {
+    mainWindowReady = true;
+    flushPendingOpenPaths();
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -151,7 +193,10 @@ function createWindow() {
       activeJob.controller.abort();
       activeJob = null;
     }
-    if (mainWindow === win) mainWindow = null;
+    if (mainWindow === win) {
+      mainWindow = null;
+      mainWindowReady = false;
+    }
   });
 
   mainWindow = win;
@@ -180,6 +225,22 @@ function registerIpcHandlers() {
     event.returnValue = storedTheme;
   });
 
+  ipcMain.handle('files:choose', async (event) => {
+    const result = await dialog.showOpenDialog(getDialogWindow(event), {
+      title: '选择要处理的图片文件',
+      buttonLabel: '选择图片',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: '支持的图片',
+          extensions: IMAGE_FILTER_EXTENSIONS,
+        },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths;
+  });
+
   ipcMain.handle('folder:choose', async (event) => {
     const result = await dialog.showOpenDialog(getDialogWindow(event), {
       title: '选择要处理的图片文件夹',
@@ -196,24 +257,96 @@ function registerIpcHandlers() {
     }
     const data = await scanFolder(folderPath);
     data.images.forEach((image) => allowImage(image.path));
+    if (data.outputDir) allowOutputDir(data.outputDir);
+    return data;
+  });
+
+  ipcMain.handle('inputs:scan', async (event, inputPaths) => {
+    const list = Array.isArray(inputPaths) ? inputPaths : [inputPaths];
+    if (list.length === 0 || list.some((item) => typeof item !== 'string' || !item.trim())) {
+      throw new Error('选择的文件或文件夹路径无效。');
+    }
+    const data = await scanInputs(list);
+    data.images.forEach((image) => {
+      allowImage(image.path);
+      allowOutputDir(path.dirname(image.path));
+    });
+    if (data.outputDir) allowOutputDir(data.outputDir);
     return data;
   });
 
   ipcMain.handle('process:start', async (event, payload) => {
     if (activeJob) throw new Error('已有一个处理任务正在进行。');
+
+    const mode = payload && payload.mode === 'files' ? 'files' : 'folder';
+    const sender = event.sender;
+    const controller = new AbortController();
+    const job = { controller, sender };
+
+    if (mode === 'files') {
+      const filePaths = payload && Array.isArray(payload.filePaths) ? payload.filePaths : [];
+      if (filePaths.length === 0 || filePaths.some((p) => typeof p !== 'string' || !p.trim())) {
+        throw new Error('请先选择图片文件。');
+      }
+
+      activeJob = job;
+      try {
+        const scan = await scanInputs(filePaths);
+        scan.images.forEach((image) => {
+          allowImage(image.path);
+          allowOutputDir(path.dirname(image.path));
+        });
+        if (scan.outputDir) allowOutputDir(scan.outputDir);
+
+        if (scan.images.length === 0) {
+          return {
+            total: 0,
+            completed: 0,
+            watermarked: 0,
+            noWatermark: 0,
+            failed: 0,
+            cancelled: false,
+            outputDir: scan.outputDir,
+            outputPath: null,
+            durationMs: 0,
+            items: [],
+          };
+        }
+
+        const summary = await processFiles({
+          images: scan.images,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (progress.outputPath) allowImage(progress.outputPath);
+            if (!sender.isDestroyed()) {
+              sender.send('process:progress', progress);
+            }
+          },
+        });
+
+        summary.items.forEach((item) => {
+          allowImage(item.outputPath);
+          if (item.outputPath) allowOutputDir(path.dirname(item.outputPath));
+        });
+        if (summary.outputDir) allowOutputDir(summary.outputDir);
+        return summary;
+      } finally {
+        if (activeJob === job) activeJob = null;
+      }
+    }
+
     const folderPath = payload && payload.folderPath;
     if (typeof folderPath !== 'string' || !folderPath.trim()) {
       throw new Error('请先选择文件夹。');
     }
 
-    const sender = event.sender;
-    const controller = new AbortController();
-    const job = { controller, sender };
     activeJob = job;
 
     try {
       const scan = await scanFolder(folderPath);
       scan.images.forEach((image) => allowImage(image.path));
+      const outputDir = getOutputDirectory(scan.folderPath);
+      allowOutputDir(outputDir);
 
       if (scan.images.length === 0) {
         return {
@@ -223,7 +356,8 @@ function registerIpcHandlers() {
           noWatermark: 0,
           failed: 0,
           cancelled: false,
-          outputDir: getOutputDirectory(scan.folderPath),
+          outputDir,
+          outputPath: null,
           durationMs: 0,
           items: [],
         };
@@ -231,7 +365,7 @@ function registerIpcHandlers() {
 
       const summary = await processFolder({
         folderPath: scan.folderPath,
-        outputDir: getOutputDirectory(scan.folderPath),
+        outputDir,
         images: scan.images,
         signal: controller.signal,
         onProgress: (progress) => {
@@ -273,9 +407,41 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('output:open', async (event, folderPath) => {
-    if (typeof folderPath !== 'string') throw new Error('文件夹路径无效。');
-    const outputDir = getOutputDirectory(folderPath);
+  ipcMain.handle('output:open', async (event, payload) => {
+    if (typeof payload === 'string') {
+      const outputDir = getOutputDirectory(payload);
+      const error = await shell.openPath(outputDir);
+      if (error) throw new Error(error);
+      return outputDir;
+    }
+
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('输出路径无效。');
+    }
+
+    if (payload.mode === 'files') {
+      if (typeof payload.outputPath === 'string' && payload.outputPath.trim()) {
+        const resolvedFile = path.resolve(payload.outputPath);
+        if (!allowedImages.has(resolvedFile)) throw new Error('不能定位该文件。');
+        shell.showItemInFolder(resolvedFile);
+        return resolvedFile;
+      }
+
+      if (typeof payload.outputDir === 'string' && payload.outputDir.trim()) {
+        const resolvedDir = path.resolve(payload.outputDir);
+        if (!allowedOutputDirs.has(resolvedDir)) throw new Error('不能打开该文件夹。');
+        const error = await shell.openPath(resolvedDir);
+        if (error) throw new Error(error);
+        return resolvedDir;
+      }
+
+      throw new Error('输出路径无效。');
+    }
+
+    if (typeof payload.folderPath !== 'string' || !payload.folderPath.trim()) {
+      throw new Error('文件夹路径无效。');
+    }
+    const outputDir = getOutputDirectory(payload.folderPath);
     const error = await shell.openPath(outputDir);
     if (error) throw new Error(error);
     return outputDir;
@@ -287,6 +453,31 @@ function registerIpcHandlers() {
     if (!allowedImages.has(resolved)) throw new Error('不能定位该文件。');
     shell.showItemInFolder(resolved);
     return true;
+  });
+
+  ipcMain.handle('output:copy-image', async (event, filePath) => {
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+      throw new Error('图片路径无效。');
+    }
+    const resolved = path.resolve(filePath);
+    if (!allowedImages.has(resolved) || !isImageFile(resolved)) {
+      throw new Error('不能复制该图片。');
+    }
+    const pngBuffer = await sharp(resolved, { failOn: 'none' }).rotate().png().toBuffer();
+    if (typeof clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+      const blob = new Blob([pngBuffer], { type: 'image/png' });
+      await clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return true;
+    }
+    if (typeof clipboard.writeImage === 'function') {
+      const image = nativeImage.createFromBuffer(pngBuffer);
+      if (image.isEmpty()) {
+        throw new Error('无法读取该图片内容。');
+      }
+      clipboard.writeImage(image);
+      return true;
+    }
+    throw new Error('当前环境不支持复制图片到剪贴板。');
   });
 
   ipcMain.handle('theme:set', async (event, theme) => {
@@ -304,6 +495,14 @@ function registerIpcHandlers() {
 }
 
 app.setName(APP_NAME);
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  queueOpenPath(filePath);
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+});
 
 app.whenReady().then(() => {
   themeFilePath = path.join(app.getPath('userData'), 'theme.json');

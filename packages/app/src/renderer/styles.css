@@ -539,13 +539,15 @@ body.platform-win32 .titlebar {
 
 .dropzone {
   display: flex;
+  flex-wrap: wrap;
   width: 100%;
   max-width: 570px;
   align-items: center;
-  gap: 15px;
+  gap: 14px 15px;
   margin-top: 25px;
   padding: 14px 16px;
   text-align: left;
+  cursor: pointer;
   border: 1px dashed var(--accent-outline);
   border-radius: 18px;
   background:
@@ -558,16 +560,12 @@ body.platform-win32 .titlebar {
 }
 
 .dropzone:hover,
-.dropzone:focus-visible {
+.dropzone:focus-within {
   border-color: var(--accent-outline-strong);
   background:
     linear-gradient(90deg, var(--accent-tint-strong), var(--accent-tint)),
     var(--surface-1);
   outline: none;
-}
-
-.dropzone:active {
-  transform: scale(0.995);
 }
 
 .dropzone-art {
@@ -610,24 +608,58 @@ body.platform-win32 .titlebar {
   text-underline-offset: 3px;
 }
 
-.dropzone-arrow {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
+.dropzone-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.dropzone-btn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  color: var(--text-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease,
+    transform 140ms ease;
+}
+
+.dropzone-btn:hover {
+  color: var(--text);
+  border-color: var(--accent-outline-strong);
+  background: var(--accent-tint);
+}
+
+.dropzone-btn.primary {
   color: var(--accent);
-  border-radius: 50%;
+  border-color: var(--accent-outline);
   background: var(--accent-tint-strong);
-  transition: transform 180ms ease;
+  font-weight: 600;
 }
 
-.dropzone:hover .dropzone-arrow {
-  transform: translateX(2px);
+.dropzone-btn.primary:hover {
+  border-color: var(--accent-outline-strong);
+  background: var(--accent-tint-strong);
 }
 
-.dropzone-arrow svg {
-  width: 17px;
-  height: 17px;
+.dropzone-btn:active {
+  transform: scale(0.97);
+}
+
+.dropzone-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-outline-strong);
 }
 
 .format-line {
@@ -1810,6 +1842,38 @@ body.platform-win32 .titlebar {
   letter-spacing: -0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.inspector-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.copy-button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+
+.copy-button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent-outline);
+  background: var(--accent-tint);
+}
+
+.copy-button.copied {
+  color: var(--green);
+  border-color: rgba(118, 223, 155, 0.28);
+  background: var(--green-soft);
+}
+
+.copy-button:disabled {
+  opacity: 0.6;
 }
 
 .compare-shell {

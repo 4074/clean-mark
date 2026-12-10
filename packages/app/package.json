@@ -10,7 +10,8 @@
     "start:direct": "electron .",
     "package": "node scripts/package.js",
     "package:win": "node scripts/package-win.js",
-    "test": "node test/integration.test.js"
+    "test": "node test/integration.test.js",
+    "test:e2e": "node test/e2e.test.js"
   },
   "dependencies": {
     "@winten/watermark": "1.1.3",

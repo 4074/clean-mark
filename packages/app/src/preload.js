@@ -13,13 +13,20 @@ try {
 contextBridge.exposeInMainWorld('cleanmark', {
   platform: process.platform,
   initialTheme,
+  chooseFiles: () => ipcRenderer.invoke('files:choose'),
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   scanFolder: (folderPath) => ipcRenderer.invoke('folder:scan', folderPath),
-  startProcessing: (folderPath) => ipcRenderer.invoke('process:start', { folderPath }),
+  scanInputs: (inputPaths) => ipcRenderer.invoke('inputs:scan', inputPaths),
+  startProcessing: (payload) =>
+    ipcRenderer.invoke(
+      'process:start',
+      typeof payload === 'string' ? { mode: 'folder', folderPath: payload } : payload
+    ),
   cancelProcessing: () => ipcRenderer.invoke('process:cancel'),
   getImageInfo: (imagePath) => ipcRenderer.invoke('image:info', imagePath),
-  openOutputFolder: (folderPath) => ipcRenderer.invoke('output:open', folderPath),
+  openOutputFolder: (payload) => ipcRenderer.invoke('output:open', payload),
   revealOutput: (filePath) => ipcRenderer.invoke('output:reveal', filePath),
+  copyOutputImage: (filePath) => ipcRenderer.invoke('output:copy-image', filePath),
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   getPathForFile: (file) => {
     try {
@@ -32,5 +39,10 @@ contextBridge.exposeInMainWorld('cleanmark', {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('process:progress', listener);
     return () => ipcRenderer.removeListener('process:progress', listener);
+  },
+  onOpenInputs: (callback) => {
+    const listener = (_event, paths) => callback(paths);
+    ipcRenderer.on('inputs:open', listener);
+    return () => ipcRenderer.removeListener('inputs:open', listener);
   },
 });

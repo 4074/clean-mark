@@ -4,9 +4,15 @@ const api = window.cleanmark;
 const $ = (id) => document.getElementById(id);
 
 const state = {
+  mode: 'folder',
   folderPath: null,
   folderName: '',
+  sourceName: '',
+  sourcePath: '',
   outputDir: '',
+  outputPath: null,
+  outputName: '',
+  sameParentDir: true,
   images: [],
   results: new Map(),
   infoCache: new Map(),
@@ -21,22 +27,32 @@ const state = {
   comparePosition: 50,
   scanToken: 0,
   previewToken: 0,
+  copyResetTimer: null,
 };
 
 const els = {
   emptyView: $('emptyView'),
   workspace: $('workspace'),
   dropzone: $('dropzone'),
+  chooseFilesBtn: $('chooseFilesBtn'),
+  chooseFolderBtn: $('chooseFolderBtn'),
+  chooseFilesTop: $('chooseFilesTop'),
   chooseFolderTop: $('chooseFolderTop'),
   themeLight: $('themeLight'),
   themeDark: $('themeDark'),
   dragOverlay: $('dragOverlay'),
   scanOverlay: $('scanOverlay'),
+  scanOverlayText: $('scanOverlayText'),
+  sourceLabel: $('sourceLabel'),
+  sourceIconFolder: $('sourceIconFolder'),
+  sourceIconFile: $('sourceIconFile'),
   folderName: $('folderName'),
   folderPath: $('folderPath'),
   statCount: $('statCount'),
   statDone: $('statDone'),
   statWatermarks: $('statWatermarks'),
+  outputLabel: $('outputLabel'),
+  outputTag: $('outputTag'),
   outputCard: $('outputCard'),
   outputName: $('outputName'),
   outputPath: $('outputPath'),
@@ -47,6 +63,7 @@ const els = {
   processBtn: $('processBtn'),
   processBtnText: $('processBtnText'),
   cancelBtn: $('cancelBtn'),
+  reselectFilesBtn: $('reselectFilesBtn'),
   reselectBtn: $('reselectBtn'),
   runState: $('runState'),
   countChip: $('countChip'),
@@ -57,6 +74,8 @@ const els = {
   inspectorContent: $('inspectorContent'),
   inspectName: $('inspectName'),
   inspectStatus: $('inspectStatus'),
+  copyOutputBtn: $('copyOutputBtn'),
+  copyOutputText: $('copyOutputText'),
   compareShell: $('compareShell'),
   compareFrame: $('compareFrame'),
   beforeImg: $('beforeImg'),
@@ -123,6 +142,7 @@ function imageUrl(filePath, width, cacheKey) {
 }
 
 function outputBaseName() {
+  if (state.outputName) return state.outputName;
   if (!state.outputDir) return '—';
   const parts = state.outputDir.split(/[\\/]/);
   return parts[parts.length - 1] || state.outputDir;
@@ -179,48 +199,97 @@ function revealLabel() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Folder loading                                                      */
+/* Input loading (files & folders)                                     */
 /* ------------------------------------------------------------------ */
 
-async function chooseFolder() {
+async function chooseFiles() {
   if (state.processing) {
-    toast('正在处理图片，请完成或取消后再切换文件夹。', 'error');
+    toast('正在处理图片，请完成或取消后再切换。', 'error');
     return;
   }
 
   try {
-    const folderPath = await api.chooseFolder();
-    if (folderPath) await loadFolder(folderPath);
+    const filePaths = await api.chooseFiles();
+    if (filePaths && filePaths.length > 0) {
+      await loadInputs(filePaths, '正在读取图片…');
+    }
   } catch (error) {
     toast(friendlyError(error), 'error');
   }
 }
 
-async function loadFolder(folderPath) {
+async function chooseFolder() {
   if (state.processing) {
-    toast('正在处理图片，请完成或取消后再切换文件夹。', 'error');
+    toast('正在处理图片，请完成或取消后再切换。', 'error');
     return;
   }
-  if (typeof folderPath !== 'string' || !folderPath.trim()) return;
+
+  try {
+    const folderPath = await api.chooseFolder();
+    if (folderPath) await loadInputs([folderPath], '正在读取文件夹…');
+  } catch (error) {
+    toast(friendlyError(error), 'error');
+  }
+}
+
+function setHidden(element, hidden) {
+  if (!element) return;
+  element.toggleAttribute('hidden', Boolean(hidden));
+}
+
+function updateSourceAndOutputLabels() {
+  const isFilesMode = state.mode === 'files';
+  const isSingleFile = isFilesMode && state.images.length === 1;
+
+  els.sourceLabel.textContent = !isFilesMode ? '当前文件夹' : isSingleFile ? '当前图片' : '当前文件';
+  setHidden(els.sourceIconFolder, isFilesMode);
+  setHidden(els.sourceIconFile, !isFilesMode);
+
+  if (!isFilesMode) {
+    els.outputLabel.textContent = '输出文件夹';
+    els.outputTag.textContent = '自动创建';
+  } else if (isSingleFile) {
+    els.outputLabel.textContent = '输出文件';
+    els.outputTag.textContent = '原目录保存';
+  } else {
+    els.outputLabel.textContent = '输出位置';
+    els.outputTag.textContent = '原目录保存';
+  }
+}
+
+async function loadInputs(inputPaths, loadingText = '正在读取文件…') {
+  if (state.processing) {
+    toast('正在处理图片，请完成或取消后再切换。', 'error');
+    return;
+  }
+  const list = Array.isArray(inputPaths) ? inputPaths.filter((p) => typeof p === 'string' && p.trim()) : [];
+  if (list.length === 0) return;
 
   const token = ++state.scanToken;
+  els.scanOverlayText.textContent = loadingText;
   els.scanOverlay.hidden = false;
   const permissionHint = window.setTimeout(() => {
     if (token !== state.scanToken) return;
     toast(
-      '如果 macOS 询问文件夹访问权限，请选择「允许」，否则读取会停在这里。',
+      '如果 macOS 询问文件或文件夹访问权限，请选择「允许」，否则读取会停在这里。',
       'error',
       8000
     );
   }, 8000);
 
   try {
-    const data = await api.scanFolder(folderPath);
+    const data = await api.scanInputs(list);
     if (token !== state.scanToken) return;
 
-    state.folderPath = data.folderPath;
-    state.folderName = data.folderName;
-    state.outputDir = data.outputDir;
+    state.mode = data.mode === 'files' ? 'files' : 'folder';
+    state.folderPath = data.folderPath || null;
+    state.folderName = data.folderName || data.sourceName || '';
+    state.sourceName = data.sourceName || data.folderName || '';
+    state.sourcePath = data.sourcePath || data.folderPath || '';
+    state.outputDir = data.outputDir || '';
+    state.outputPath = data.outputPath || null;
+    state.outputName = data.outputName || '';
+    state.sameParentDir = data.sameParentDir !== false;
     state.images = Array.isArray(data.images) ? data.images : [];
     state.results.clear();
     state.infoCache.clear();
@@ -234,12 +303,13 @@ async function loadFolder(folderPath) {
 
     els.emptyView.hidden = true;
     els.workspace.hidden = false;
-    els.folderName.textContent = state.folderName;
-    els.folderPath.textContent = state.folderPath;
-    els.folderPath.title = state.folderPath;
+    updateSourceAndOutputLabels();
+    els.folderName.textContent = state.sourceName;
+    els.folderPath.textContent = state.sourcePath;
+    els.folderPath.title = state.sourcePath;
     els.outputName.textContent = outputBaseName();
-    els.outputPath.textContent = '开始处理后创建';
-    els.outputPath.title = state.outputDir;
+    els.outputPath.textContent = state.mode === 'files' ? '开始处理后生成' : '开始处理后创建';
+    els.outputPath.title = state.outputPath || state.outputDir || '';
     els.outputCard.disabled = true;
     els.revealOutput.textContent = revealLabel();
 
@@ -247,11 +317,18 @@ async function loadFolder(folderPath) {
     updateAllStatusUi();
     renderInspector();
 
+    const ignoredCount = Number(data.ignoredCount) || 0;
+    const ignoredSuffix = ignoredCount > 0 ? `（已忽略 ${ignoredCount} 个不支持的文件）` : '';
+
     if (state.images.length === 0) {
-      toast('这个文件夹里没有找到支持的图片。');
-    } else {
-      const hasSubfolders = state.images.some((image) => image.relativePath.includes('/') || image.relativePath.includes('\\'));
+      toast(state.mode === 'folder' ? '这个文件夹里没有找到支持的图片。' : '没有找到支持的图片文件。');
+    } else if (state.mode === 'folder') {
+      const hasSubfolders = state.images.some(
+        (image) => image.relativePath.includes('/') || image.relativePath.includes('\\')
+      );
       toast(`已读取 ${state.images.length} 张图片${hasSubfolders ? '（包含子文件夹）' : ''}。`);
+    } else {
+      toast(`已读取 ${state.images.length} 张图片${ignoredSuffix}。`);
     }
   } catch (error) {
     if (token === state.scanToken) toast(friendlyError(error), 'error');
@@ -292,7 +369,7 @@ function renderList() {
         <img src="${escapeHtml(imageUrl(image.path, 150, image.mtimeMs))}" alt="" loading="lazy" decoding="async" draggable="false" />
       </span>
       <span class="file-info">
-        <span class="file-name">${escapeHtml(image.name)}</span>
+        <span class="file-name" title="${escapeHtml(image.relativePath || image.name)}">${escapeHtml(image.name)}</span>
         <span class="file-sub">
           <span>${formatBytes(image.size)}</span>
           <i></i>
@@ -428,11 +505,27 @@ function applyComparePosition(position) {
   els.compareDivider.style.left = `${clamped}%`;
 }
 
+function resetCopyButton() {
+  if (state.copyResetTimer) {
+    window.clearTimeout(state.copyResetTimer);
+    state.copyResetTimer = null;
+  }
+  els.copyOutputBtn.classList.remove('copied');
+  els.copyOutputBtn.disabled = false;
+  els.copyOutputText.textContent = '复制图片';
+  const copyIcon = els.copyOutputBtn.querySelector('.copy-icon');
+  const copiedIcon = els.copyOutputBtn.querySelector('.copied-icon');
+  setHidden(copyIcon, false);
+  setHidden(copiedIcon, true);
+}
+
 function renderInspector() {
+  resetCopyButton();
   const image = state.images.find((item) => item.path === state.selectedPath);
   if (!image) {
     els.inspectorEmpty.hidden = false;
     els.inspectorContent.hidden = true;
+    els.copyOutputBtn.hidden = true;
     return;
   }
 
@@ -516,6 +609,7 @@ function renderInspector() {
   els.inspectError.hidden = !isError;
   els.inspectErrorText.textContent = isError ? result.error || '未知错误' : '';
 
+  els.copyOutputBtn.hidden = !hasOutput;
   els.inspectOutput.hidden = !hasOutput;
   if (hasOutput) {
     els.inspectOutputPath.textContent = result.outputPath;
@@ -607,7 +701,7 @@ function updateAllStatusUi() {
   if (state.processing) {
     els.processBtnText.textContent = '正在处理…';
   } else if (state.completed) {
-    els.processBtnText.textContent = '重新处理全部图片';
+    els.processBtnText.textContent = state.images.length === 1 ? '重新处理图片' : '重新处理全部图片';
   } else {
     els.processBtnText.textContent = '开始去除水印';
   }
@@ -615,11 +709,23 @@ function updateAllStatusUi() {
   els.outputCard.disabled = !state.outputReady;
   els.outputName.textContent = outputBaseName();
   if (state.outputReady) {
-    els.outputPath.textContent = state.outputDir;
+    if (state.mode === 'files') {
+      if (state.outputPath) {
+        els.outputPath.textContent = state.outputPath;
+      } else if (state.sameParentDir) {
+        els.outputPath.textContent = state.outputDir || '已保存到原目录';
+      } else {
+        els.outputPath.textContent = '已保存到各自原目录';
+      }
+    } else {
+      els.outputPath.textContent = state.outputDir;
+    }
+  } else if (state.mode === 'files') {
+    els.outputPath.textContent = state.images.length > 0 ? '开始处理后生成（*-transformed）' : '—';
   } else {
     els.outputPath.textContent = state.outputDir ? '开始处理后创建' : '—';
   }
-  els.outputPath.title = state.outputDir || '';
+  els.outputPath.title = state.outputPath || state.outputDir || '';
 
   if (!els.progressBox.hidden && !state.processing) {
     els.progressBox.hidden = true;
@@ -631,7 +737,8 @@ function updateAllStatusUi() {
 /* ------------------------------------------------------------------ */
 
 async function startProcessing() {
-  if (state.processing || !state.folderPath || state.images.length === 0) return;
+  if (state.processing || state.images.length === 0) return;
+  if (state.mode === 'folder' && !state.folderPath) return;
 
   state.processing = true;
   state.cancelling = false;
@@ -651,7 +758,12 @@ async function startProcessing() {
   els.progressFill.style.width = '0%';
 
   try {
-    const summary = await api.startProcessing(state.folderPath);
+    const requestPayload =
+      state.mode === 'files'
+        ? { mode: 'files', filePaths: state.images.map((image) => image.path) }
+        : { mode: 'folder', folderPath: state.folderPath };
+
+    const summary = await api.startProcessing(requestPayload);
     state.lastSummary = summary;
 
     if (summary && Array.isArray(summary.items)) {
@@ -660,8 +772,13 @@ async function startProcessing() {
       }
     }
 
+    if (summary && summary.outputDir) state.outputDir = summary.outputDir;
+    if (summary && summary.outputPath) state.outputPath = summary.outputPath;
+
     state.completed = true;
-    state.outputReady = Boolean(summary && (summary.total > 0 || summary.completed > 0));
+    state.outputReady = Boolean(
+      summary && (state.mode === 'files' ? summary.completed > 0 : summary.total > 0 || summary.completed > 0)
+    );
     state.cacheBust = Date.now();
 
     // 用最终结果校准一次列表，避免进度事件丢失导致状态不一致。
@@ -670,7 +787,7 @@ async function startProcessing() {
     if (state.selectedPath) renderInspector();
 
     if (!summary || summary.total === 0) {
-      toast('这个文件夹里没有可处理的图片。');
+      toast(state.mode === 'folder' ? '这个文件夹里没有可处理的图片。' : '没有可处理的图片。');
     } else if (summary.cancelled) {
       toast(`已取消处理，已完成 ${summary.completed} 张。`);
     } else {
@@ -741,12 +858,49 @@ function onProcessProgress(payload) {
 /* ------------------------------------------------------------------ */
 
 async function openOutputFolder() {
-  if (!state.folderPath || !state.outputReady) {
-    if (!state.outputReady) toast('开始处理后会创建输出文件夹。');
+  if (!state.outputReady) {
+    toast(state.mode === 'files' ? '开始处理后会生成输出文件。' : '开始处理后会创建输出文件夹。');
     return;
   }
+
   try {
-    await api.openOutputFolder(state.folderPath);
+    if (state.mode === 'folder') {
+      if (!state.folderPath) return;
+      await api.openOutputFolder({ mode: 'folder', folderPath: state.folderPath });
+      return;
+    }
+
+    if (state.outputPath) {
+      await api.openOutputFolder({
+        mode: 'files',
+        outputPath: state.outputPath,
+        outputDir: state.outputDir,
+      });
+      return;
+    }
+
+    if (!state.sameParentDir) {
+      const selectedResult = resultFor(state.selectedPath);
+      const selectedReady =
+        selectedResult &&
+        selectedResult.outputPath &&
+        (selectedResult.status === 'done' || selectedResult.status === 'skipped');
+      if (selectedReady) {
+        await api.revealOutput(selectedResult.outputPath);
+        return;
+      }
+      const firstReady = Array.from(state.results.values()).find(
+        (item) => item.outputPath && (item.status === 'done' || item.status === 'skipped')
+      );
+      if (firstReady) {
+        await api.revealOutput(firstReady.outputPath);
+        return;
+      }
+    }
+
+    if (state.outputDir) {
+      await api.openOutputFolder({ mode: 'files', outputDir: state.outputDir });
+    }
   } catch (error) {
     toast(friendlyError(error), 'error');
   }
@@ -761,6 +915,44 @@ async function revealSelectedOutput() {
   try {
     await api.revealOutput(result.outputPath);
   } catch (error) {
+    toast(friendlyError(error), 'error');
+  }
+}
+
+async function copySelectedOutput() {
+  const result = resultFor(state.selectedPath);
+  const ready =
+    result &&
+    result.outputPath &&
+    (result.status === 'done' || result.status === 'skipped');
+  if (!ready) {
+    toast('这张图片还没有可复制的输出结果。');
+    return;
+  }
+
+  const targetPath = state.selectedPath;
+  resetCopyButton();
+  els.copyOutputBtn.disabled = true;
+  els.copyOutputText.textContent = '复制中…';
+
+  try {
+    await api.copyOutputImage(result.outputPath);
+    if (state.selectedPath !== targetPath) return;
+
+    els.copyOutputBtn.disabled = false;
+    els.copyOutputBtn.classList.add('copied');
+    els.copyOutputText.textContent = '已复制';
+    const copyIcon = els.copyOutputBtn.querySelector('.copy-icon');
+    const copiedIcon = els.copyOutputBtn.querySelector('.copied-icon');
+    setHidden(copyIcon, true);
+    setHidden(copiedIcon, false);
+
+    toast('已复制图片到剪贴板。');
+    state.copyResetTimer = window.setTimeout(() => {
+      resetCopyButton();
+    }, 1800);
+  } catch (error) {
+    resetCopyButton();
     toast(friendlyError(error), 'error');
   }
 }
@@ -806,17 +998,13 @@ function bindDragAndDrop() {
 
     const files = Array.from(event.dataTransfer ? event.dataTransfer.files : []);
     if (files.length === 0) return;
-    if (files.length > 1) {
-      toast('一次只能读取一个文件夹。', 'error');
-      return;
-    }
 
-    const droppedPath = api.getPathForFile(files[0]);
-    if (!droppedPath) {
-      toast('无法读取拖入的文件夹路径。', 'error');
+    const droppedPaths = files.map((file) => api.getPathForFile(file)).filter(Boolean);
+    if (droppedPaths.length === 0) {
+      toast('无法读取拖入的文件或文件夹路径。', 'error');
       return;
     }
-    await loadFolder(droppedPath);
+    await loadInputs(droppedPaths, '正在读取文件…');
   });
 }
 
@@ -840,26 +1028,45 @@ function bindThemeEvents() {
 }
 
 function bindEvents() {
-  $('chooseFolderTop').addEventListener('click', chooseFolder);
+  els.chooseFilesTop.addEventListener('click', chooseFiles);
+  els.chooseFolderTop.addEventListener('click', chooseFolder);
+  els.reselectFilesBtn.addEventListener('click', chooseFiles);
   els.reselectBtn.addEventListener('click', chooseFolder);
-  els.dropzone.addEventListener('click', chooseFolder);
+  els.chooseFilesBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    chooseFiles();
+  });
+  els.chooseFolderBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    chooseFolder();
+  });
+  els.dropzone.addEventListener('click', chooseFiles);
 
   els.processBtn.addEventListener('click', startProcessing);
   els.cancelBtn.addEventListener('click', cancelProcessing);
   els.outputCard.addEventListener('click', openOutputFolder);
   els.revealOutput.addEventListener('click', revealSelectedOutput);
+  els.copyOutputBtn.addEventListener('click', copySelectedOutput);
 
   els.compareRange.addEventListener('input', (event) => {
     applyComparePosition(event.target.value);
   });
 
   api.onProgress(onProcessProgress);
+  if (typeof api.onOpenInputs === 'function') {
+    api.onOpenInputs((paths) => {
+      if (Array.isArray(paths) && paths.length > 0) {
+        loadInputs(paths, '正在读取文件…');
+      }
+    });
+  }
 
   document.addEventListener('keydown', (event) => {
     const modifier = event.metaKey || event.ctrlKey;
     if (modifier && event.key.toLowerCase() === 'o') {
       event.preventDefault();
-      chooseFolder();
+      if (event.shiftKey) chooseFolder();
+      else chooseFiles();
       return;
     }
     if (modifier && event.shiftKey && event.key.toLowerCase() === 'l') {

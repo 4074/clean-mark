@@ -39,8 +39,29 @@ function getOutputDirectory(folderPath) {
   return path.join(parsed.dir, `${parsed.name}${OUTPUT_SUFFIX}`);
 }
 
+function getOutputFilePath(filePath) {
+  const resolved = path.resolve(filePath);
+  const parsed = path.parse(resolved);
+  return path.join(parsed.dir, `${parsed.name}${OUTPUT_SUFFIX}${parsed.ext}`);
+}
+
 function naturalCompare(a, b) {
   return a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' });
+}
+
+function createImageEntry(fullPath, stat, baseFolder = null) {
+  const name = path.basename(fullPath);
+  const extension = path.extname(name).toLowerCase();
+  const relativePath = baseFolder ? path.relative(baseFolder, fullPath) : name;
+  return {
+    path: fullPath,
+    relativePath,
+    name,
+    extension,
+    format: FORMAT_BY_EXTENSION[extension],
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+  };
 }
 
 async function collectImageFiles(folderPath, baseFolder = folderPath, results = []) {
@@ -57,16 +78,7 @@ async function collectImageFiles(folderPath, baseFolder = folderPath, results = 
       await collectImageFiles(fullPath, baseFolder, results);
     } else if (entry.isFile() && isImageFile(fullPath)) {
       const stat = await fsp.stat(fullPath);
-      const relativePath = path.relative(baseFolder, fullPath);
-      results.push({
-        path: fullPath,
-        relativePath,
-        name: entry.name,
-        extension: path.extname(entry.name).toLowerCase(),
-        format: FORMAT_BY_EXTENSION[path.extname(entry.name).toLowerCase()],
-        size: stat.size,
-        mtimeMs: stat.mtimeMs,
-      });
+      results.push(createImageEntry(fullPath, stat, baseFolder));
     }
   }
 
@@ -81,10 +93,125 @@ async function scanFolder(folderPath) {
   }
 
   const images = await collectImageFiles(resolved);
+  const outputDir = getOutputDirectory(resolved);
   return {
+    mode: 'folder',
     folderPath: resolved,
     folderName: path.basename(resolved),
-    outputDir: getOutputDirectory(resolved),
+    sourceName: path.basename(resolved),
+    sourcePath: resolved,
+    outputDir,
+    outputName: path.basename(outputDir),
+    outputPath: null,
+    sameParentDir: true,
+    ignoredCount: 0,
+    images,
+  };
+}
+
+async function scanInputs(inputPaths) {
+  const rawList = Array.isArray(inputPaths) ? inputPaths : [inputPaths];
+  const uniquePaths = [];
+  const seenInputs = new Set();
+
+  for (const rawPath of rawList) {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
+    const resolved = path.resolve(rawPath);
+    if (seenInputs.has(resolved)) continue;
+    seenInputs.add(resolved);
+    uniquePaths.push(resolved);
+  }
+
+  if (uniquePaths.length === 0) {
+    throw new Error('请选择图片或文件夹。');
+  }
+
+  if (uniquePaths.length === 1) {
+    const stat = await fsp.stat(uniquePaths[0]);
+    if (stat.isDirectory()) {
+      return scanFolder(uniquePaths[0]);
+    }
+  }
+
+  const imageMap = new Map();
+  let ignoredCount = 0;
+  let hasDirectory = false;
+
+  for (const targetPath of uniquePaths) {
+    const stat = await fsp.stat(targetPath);
+    if (stat.isDirectory()) {
+      hasDirectory = true;
+      const folderImages = await collectImageFiles(targetPath);
+      for (const image of folderImages) {
+        if (!imageMap.has(image.path)) {
+          imageMap.set(image.path, image);
+        }
+      }
+    } else if (stat.isFile()) {
+      if (isImageFile(targetPath)) {
+        if (!imageMap.has(targetPath)) {
+          imageMap.set(targetPath, createImageEntry(targetPath, stat, null));
+        }
+      } else {
+        ignoredCount++;
+      }
+    }
+  }
+
+  const images = Array.from(imageMap.values()).sort(
+    (a, b) => naturalCompare(a.name, b.name) || naturalCompare(a.path, b.path)
+  );
+
+  if (images.length === 0 && !hasDirectory) {
+    throw new Error('不支持的文件格式，支持 JPG、PNG、WEBP、TIFF 和 AVIF。');
+  }
+
+  const parentDirs = Array.from(new Set(images.map((image) => path.dirname(image.path))));
+  const sameParentDir = parentDirs.length <= 1;
+
+  if (!sameParentDir) {
+    for (const image of images) {
+      image.relativePath = path.join(path.basename(path.dirname(image.path)), image.name);
+    }
+  }
+
+  const singleImage = images.length === 1 ? images[0] : null;
+  const outputPath = singleImage ? getOutputFilePath(singleImage.path) : null;
+  const outputDir = parentDirs[0] || path.dirname(uniquePaths[0]);
+
+  let sourceName;
+  let sourcePath;
+  let outputName;
+
+  if (singleImage) {
+    sourceName = singleImage.name;
+    sourcePath = singleImage.path;
+    outputName = path.basename(outputPath);
+  } else if (images.length === 0) {
+    sourceName = `已选 ${uniquePaths.length} 个项目`;
+    sourcePath = path.dirname(uniquePaths[0]);
+    outputName = '原文件同目录';
+  } else if (sameParentDir) {
+    sourceName = `已选 ${images.length} 张图片`;
+    sourcePath = parentDirs[0];
+    outputName = path.basename(parentDirs[0]) || parentDirs[0];
+  } else {
+    sourceName = `已选 ${images.length} 张图片`;
+    sourcePath = `来自 ${parentDirs.length} 个文件夹`;
+    outputName = '原文件同目录';
+  }
+
+  return {
+    mode: 'files',
+    folderPath: null,
+    folderName: sourceName,
+    sourceName,
+    sourcePath,
+    outputDir,
+    outputName,
+    outputPath,
+    sameParentDir,
+    ignoredCount,
     images,
   };
 }
@@ -142,15 +269,18 @@ async function transformImage(inputPath, outputPath, options = {}) {
 }
 
 /**
- * 批量处理. onProgress 会收到每一张图片的 processing / done / skipped / error.
+ * 批量处理核心循环。onProgress 会收到每一张图片的 start / done / skipped / error。
  */
-async function processFolder({ folderPath, outputDir, images, onProgress, signal, options = {} }) {
-  const resolvedFolder = path.resolve(folderPath);
-  const resolvedOutput = outputDir ? path.resolve(outputDir) : getOutputDirectory(resolvedFolder);
-  const list = Array.isArray(images) && images.length > 0 ? images : (await scanFolder(resolvedFolder)).images;
+async function processImageList({
+  list,
+  resolveOutputPath,
+  outputDir,
+  outputPath = null,
+  onProgress,
+  signal,
+  options = {},
+}) {
   const startedAt = Date.now();
-
-  await fsp.mkdir(resolvedOutput, { recursive: true });
 
   const summary = {
     total: list.length,
@@ -159,7 +289,8 @@ async function processFolder({ folderPath, outputDir, images, onProgress, signal
     noWatermark: 0,
     failed: 0,
     cancelled: false,
-    outputDir: resolvedOutput,
+    outputDir,
+    outputPath,
     durationMs: 0,
     items: [],
     error: null,
@@ -173,7 +304,7 @@ async function processFolder({ folderPath, outputDir, images, onProgress, signal
 
     const image = list[index];
     const relativePath = image.relativePath || path.basename(image.path);
-    const outputPath = path.join(resolvedOutput, relativePath);
+    const targetOutputPath = resolveOutputPath(image, relativePath);
 
     if (onProgress) {
       onProgress({
@@ -182,12 +313,12 @@ async function processFolder({ folderPath, outputDir, images, onProgress, signal
         total: list.length,
         path: image.path,
         relativePath,
-        outputPath,
+        outputPath: targetOutputPath,
       });
     }
 
     try {
-      const result = await transformImage(image.path, outputPath, {
+      const result = await transformImage(image.path, targetOutputPath, {
         ...options,
         format: FORMAT_BY_EXTENSION[path.extname(image.path).toLowerCase()],
       });
@@ -199,7 +330,7 @@ async function processFolder({ folderPath, outputDir, images, onProgress, signal
       const item = {
         path: image.path,
         relativePath,
-        outputPath,
+        outputPath: targetOutputPath,
         detected: result.detected,
         watermarks: result.watermarks,
         width: result.width,
@@ -224,7 +355,7 @@ async function processFolder({ folderPath, outputDir, images, onProgress, signal
       const item = {
         path: image.path,
         relativePath,
-        outputPath,
+        outputPath: targetOutputPath,
         detected: false,
         watermarks: [],
         status: 'error',
@@ -243,13 +374,73 @@ async function processFolder({ folderPath, outputDir, images, onProgress, signal
   return summary;
 }
 
+/**
+ * 批量处理文件夹。onProgress 会收到每一张图片的 start / done / skipped / error。
+ */
+async function processFolder({ folderPath, outputDir, images, onProgress, signal, options = {} }) {
+  const resolvedFolder = path.resolve(folderPath);
+  const resolvedOutput = outputDir ? path.resolve(outputDir) : getOutputDirectory(resolvedFolder);
+  const list = Array.isArray(images) && images.length > 0 ? images : (await scanFolder(resolvedFolder)).images;
+
+  await fsp.mkdir(resolvedOutput, { recursive: true });
+
+  return processImageList({
+    list,
+    resolveOutputPath: (_image, relativePath) => path.join(resolvedOutput, relativePath),
+    outputDir: resolvedOutput,
+    outputPath: null,
+    onProgress,
+    signal,
+    options,
+  });
+}
+
+/**
+ * 批量处理单个或多个图片文件，结果保存在原文件同目录并追加 -transformed 后缀。
+ */
+async function processFiles({ images, onProgress, signal, options = {} }) {
+  const rawList = Array.isArray(images) ? images : [];
+  const list = [];
+  const seen = new Set();
+
+  for (const entry of rawList) {
+    const filePath = typeof entry === 'string' ? entry : entry && entry.path;
+    if (typeof filePath !== 'string' || !filePath.trim()) continue;
+    const resolved = path.resolve(filePath);
+    if (seen.has(resolved) || !isImageFile(resolved)) continue;
+    seen.add(resolved);
+    if (typeof entry === 'object' && entry !== null) {
+      list.push({ ...entry, path: resolved });
+    } else {
+      const stat = await fsp.stat(resolved);
+      list.push(createImageEntry(resolved, stat, null));
+    }
+  }
+
+  const singleOutputPath = list.length === 1 ? getOutputFilePath(list[0].path) : null;
+  const outputDir = list.length > 0 ? path.dirname(list[0].path) : '';
+
+  return processImageList({
+    list,
+    resolveOutputPath: (image) => getOutputFilePath(image.path),
+    outputDir,
+    outputPath: singleOutputPath,
+    onProgress,
+    signal,
+    options,
+  });
+}
+
 module.exports = {
   SUPPORTED_EXTENSIONS,
   FORMAT_BY_EXTENSION,
   OUTPUT_SUFFIX,
   isImageFile,
   getOutputDirectory,
+  getOutputFilePath,
   scanFolder,
+  scanInputs,
   transformImage,
   processFolder,
+  processFiles,
 };
